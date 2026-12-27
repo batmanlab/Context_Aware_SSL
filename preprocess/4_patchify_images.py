@@ -77,7 +77,7 @@ def Image2Patch(inputImg, step_size, patch_size, registered_patch_loc):
     patch_loc = np.asarray(patch_loc)
     return patch_img_data, patch_loc
 
-def extract_patch(isoRawImage_file, altas_patch_loc):
+def extract_patch(isoRawImage_file, altas_patch_loc, args):
     #Read the input isotropic image volume
     isoRawImage = sitk.ReadImage(isoRawImage_file)
     isoRawImage = convert_to_isotropic(isoRawImage)
@@ -86,8 +86,8 @@ def extract_patch(isoRawImage_file, altas_patch_loc):
     #print(npIsoRawImage.shape)
 
     # Thresholding the isotropic raw image
-    npIsoRawImage[npIsoRawImage > upperThreshold] = upperThreshold
-    npIsoRawImage[npIsoRawImage < lowerThreshold] = lowerThreshold
+    npIsoRawImage[npIsoRawImage > args.upperThreshold] = args.upperThreshold
+    npIsoRawImage[npIsoRawImage < args.lowerThreshold] = args.lowerThreshold
 
     thresholdIsoRawImage = sitk.GetImageFromArray(npIsoRawImage)
     thresholdIsoRawImage.SetOrigin(isoRawImage.GetOrigin())
@@ -108,10 +108,10 @@ def extract_patch(isoRawImage_file, altas_patch_loc):
     #Extract Patches
     # Generate Patches of the masked Image
     patchImgData, patch_loc = Image2Patch(thresholdIsoRawImage, \
-            [step_size]*3, [patch_size]*3, registered_patch_loc)
+            [args.step_size]*3, [args.patch_size]*3, registered_patch_loc)
     return patchImgData, patch_loc
 
-def prep_adjacency_matrix(patch_loc):
+def prep_adjacency_matrix(patch_loc, patch_size):
     adj = []
     for i in range(patch_loc.shape[0]):
         adj_row = np.zeros((patch_loc.shape[0],))
@@ -128,13 +128,14 @@ def prep_adjacency_matrix(patch_loc):
     #adj = (adj / np.sum(adj, 0)).transpose()
     return adj
 
-def run(start, end): 
-    df = pd.read_csv(input_csv)
+def run(start, end, args):
+    output_dir = args.output_dir
+    df = pd.read_csv(args.input_csv)
     df = df[~df['image'].isnull()]
 
     # Prepare physical coord of patch location
-    altas_patch_loc = np.load(atlas_patch_loc_path)
-    fixed_img = sitk.ReadImage(atlas_image_path)
+    altas_patch_loc = np.load(args.atlas_patch_loc)
+    fixed_img = sitk.ReadImage(args.atlas_image)
     altas_patch_loc_temp=[]
     for i in range(altas_patch_loc.shape[0]):
         altas_patch_loc_temp.append(list(fixed_img.TransformIndexToPhysicalPoint(tuple(altas_patch_loc[i,:].tolist()))))
@@ -162,9 +163,9 @@ def run(start, end):
 
         if not os.path.exists(patchFileName):
             try:
-                patchImgData, patch_loc = extract_patch(isotropicFileName, altas_patch_loc)
+                patchImgData, patch_loc = extract_patch(isotropicFileName, altas_patch_loc, args)
 
-                adj = prep_adjacency_matrix(patch_loc)
+                adj = prep_adjacency_matrix(patch_loc, args.patch_size)
                 np.save(patchFileName, patchImgData)
                 np.save(os.path.join(output_dir, 'patch_loc', output_basename+'_patch_loc.npy'), patch_loc)
                 np.save(os.path.join(output_dir, 'adj', output_basename+'_adj.npy'), adj)
@@ -174,16 +175,7 @@ def run(start, end):
                 continue
     return
                 
-def main(argv): 
-    global data_dir
-    global output_dir
-    global input_csv
-    global patch_size 
-    global step_size
-    global atlas_patch_loc_path
-    global atlas_image_path
-    global lowerThreshold, upperThreshold
-
+def main(argv):
     #Parse the arguments
     parser = argparse.ArgumentParser(description='Subject2Vector Data Preprocessing')
     parser.add_argument('-i', '--input_csv', type=str,\
@@ -202,19 +194,10 @@ def main(argv):
     parser.add_argument('-l', '--step_size', type=int, default=26, help='The overlap between consecutive patches.')
     parser.add_argument('--lowerThreshold', type=int, default=-1024)
     parser.add_argument('--upperThreshold', type=int, default=240)
-    
-    
-    args = parser.parse_args()
-    input_csv = args.input_csv
-    data_dir = args.data_dir
-    output_dir = args.output_dir
+
+    args = parser.parse_args(argv)
     num_processor = args.num_processor
-    patch_size = args.patch_size
-    step_size = args.step_size
-    atlas_patch_loc_path = args.atlas_patch_loc
-    atlas_image_path = args.atlas_image
-    lowerThreshold = args.lowerThreshold
-    upperThreshold = args.upperThreshold
+
     
     # make output dir
     os.makedirs(args.output_dir, exist_ok=True)
@@ -222,7 +205,7 @@ def main(argv):
     os.makedirs(os.path.join(args.output_dir, 'patch_loc'), exist_ok=True)
     os.makedirs(os.path.join(args.output_dir, 'adj'), exist_ok=True)
 
-    df = pd.read_csv(input_csv)
+    df = pd.read_csv(args.input_csv)
     df = df[~df['image'].isnull()]
 
     start = 0
@@ -234,12 +217,12 @@ def main(argv):
         for i in range(num_processor):
             if start + count > end:
                 count = end - start
-            processes.append(mp.Process(target=run, args=(start, start + count)))
+            processes.append(mp.Process(target=run, args=(start, start + count, args)))
             start += count
         for p in processes:
             p.start()
     else:
-        run(start, end)
+        run(start, end, args)
 
 if __name__ == '__main__':
     main(sys.argv[1:])
