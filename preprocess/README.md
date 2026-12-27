@@ -30,7 +30,7 @@ We use registration on the lung mask for faster convergence and more robust perf
 
 ### Step 4: Mapping landmarks and patchifying
 ```bash
-python ./src/preprocess/4_patchify_images.py --atlas_image ./misc/atlas_lung_mask.nii.gz \
+python 4_patchify_images.py --atlas_image ./misc/atlas_lung_mask.nii.gz \
                             --atlas_patch_loc ./misc/atlas_patch_loc.npy \
                             --lowerThreshold -1024 --upperThreshold 240 \
                             --input_csv ./dataset.csv \
